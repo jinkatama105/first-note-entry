@@ -64,11 +64,36 @@ def compose():
     rw = sum(draw.textlength(c, font=rf) + 2 for c in right) - 2
     tracked(draw, (974 - rw, 62), right, rf, PALE_GOLD, 2)
 
-    # The earned stamp is the hero. The crop contains only the official stamp
-    # on its original navy field, with no neighboring unearned stamp.
-    stamp = passport.crop((66, 1086, 324, 1344))
-    stamp = sharpen(stamp.resize((440, 440), Image.Resampling.LANCZOS))
-    canvas.paste(stamp, (292, 96))
+    # The earned passport stamp anchors the left; the original FIRST NOTE
+    # badge medallion is the complementary visual on the right. Both are
+    # official source assets, each captioned so they are not conflated.
+    panel(draw, (48, 94, 976, 548), radius=24)
+
+    stamp = passport.crop((74, 1124, 311, 1340))
+    stamp = sharpen(contain(stamp, (440, 410)))
+    stamp_x = 64 + (480 - stamp.width) // 2
+    stamp_y = 116 + (410 - stamp.height) // 2
+    canvas.paste(stamp, (stamp_x, stamp_y))
+    draw.ellipse(
+        (stamp_x + 18, stamp_y + 8, stamp_x + stamp.width - 17, stamp_y + stamp.height - 9),
+        outline=(110, 92, 45), width=1,
+    )
+
+    badge_path = ROOT / "badge-first-note.webp"
+    badge_asset = Image.open(badge_path).convert("RGB")
+    badge = badge_asset.crop((10, 10, 352, 352))
+    badge = sharpen(badge.resize((300, 300), Image.Resampling.LANCZOS))
+    badge_mask = Image.new("L", badge.size, 0)
+    ImageDraw.Draw(badge_mask).ellipse((1, 1, 298, 298), fill=255)
+    badge.putalpha(badge_mask)
+    canvas.paste(badge, (620, 136), badge)
+    draw.ellipse((619, 135, 921, 437), outline=(151, 126, 60), width=2)
+
+    for text, center in (("OFFICIAL PASSPORT EVIDENCE", 304), ("FIRST NOTE BADGE", 770)):
+        cf = font(14, True)
+        cw = sum(draw.textlength(c, font=cf) + 1 for c in text) - 1
+        tracked(draw, (center - cw / 2, 508), text, cf, PALE_GOLD, 1)
+
 
     # Identity and pass: original pixels, labels included, enlarged uniformly.
     panel(draw, (48, 574, 492, 724))
@@ -88,20 +113,21 @@ def compose():
     lw = sum(draw.textlength(c, font=lf) + 2 for c in label) - 2
     tracked(draw, ((W - lw) / 2, 765), label, lf, GOLD, 2)
 
-    staff = passport.crop((76, 320, 1150, 432))
-    staff = sharpen(staff.resize((904, 94), Image.Resampling.LANCZOS))
-    canvas.paste(staff, (60, 797))
+    # This crop starts above both A5 ledger notes and ends below the
+    # complete pitch caption; no evidence glyph is clipped.
+    staff = passport.crop((64, 276, 1162, 371))
+    staff = sharpen(contain(staff, (900, 90)))
+    canvas.paste(staff, (62 + (900 - staff.width) // 2, 790 + (90 - staff.height) // 2))
 
-    pitches = passport.crop((76, 433, 484, 472))
-    pitches = sharpen(pitches.resize((612, 59), Image.Resampling.LANCZOS))
-    canvas.paste(pitches, ((W - pitches.width) // 2, 887))
+    pitches = passport.crop((76, 402, 490, 433))
+    pitches = sharpen(pitches.resize((621, 47), Image.Resampling.LANCZOS))
+    canvas.paste(pitches, ((W - pitches.width) // 2, 885))
 
-    draw.line((48, 974, 976, 974), fill=(42, 58, 95), width=1)
-    tracked(draw, (50, 987), "SYMPHONY  /  BNB SMART CHAIN", font(13, True), MUTED, 1)
-    earned = "DAY 1  /  EARNED"
-    ef = font(13, True)
-    ew = sum(draw.textlength(c, font=ef) + 1 for c in earned) - 1
-    tracked(draw, (974 - ew, 987), earned, ef, PALE_GOLD, 1)
+    draw.line((48, 958, 976, 958), fill=(42, 58, 95), width=1)
+    footer = "SYMPHONY  ·  BNB SMART CHAIN  ·  DAY 1 EARNED"
+    ff = font(14, True)
+    fw = sum(draw.textlength(c, font=ff) + 1 for c in footer) - 1
+    tracked(draw, ((W - fw) / 2, 972), footer, ff, PALE_GOLD, 1)
 
     return canvas
 
