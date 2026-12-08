@@ -6,6 +6,12 @@ directory: official-detail-passport.png (the earned Detail Passport
 screenshot) and badge-first-note.webp (the official FIRST NOTE badge).
 All evidence pixels are genuine source crops; nothing is redrawn.
 
+Layout (v2, this session): the stamp crop keeps its full outer gold
+ring. The circular mask is inset a few pixels inside the source ring
+so no pale edge fringe shows, and the drawn gold frame sits outside
+the mask. Identity, pass and melody crops keep their original pixels
+and proportions (contained, never stretched).
+
 Usage:
     python3 main.py [--output PATH]   # default: /output/entry.png
 """
@@ -115,7 +121,7 @@ def build(passport, badge):
     pitch = contain(passport.crop(PITCH_BOX).convert("RGBA"), 460, 34)
     canvas.paste(pitch, ((SIZE - pitch.width) // 2, 414), pitch)
 
-    # Hero: earned FIRST NOTE stamp, circular mask preserving the full
+    # Hero: earned FIRST NOTE stamp (v2 this session), circular mask preserving the full
     # outer gold ring (ring spans approx. (20,10)-(216,206) in this crop).
     stamp_src = passport.crop(STAMP_BOX).convert("RGBA")
     stamp = circular_crop(stamp_src, (17, 7, 219, 209), (380, 346))
