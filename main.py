@@ -1,149 +1,156 @@
-"""Compose a deterministic FIRST NOTE entry from the official Detail Passport.
+#!/usr/bin/env python3
+"""FIRST NOTE Detail Passport presentation card (deterministic, offline).
 
-All pixels in the output are cropped directly from the supplied evidence
-pixels: the official passport image and the FIRST NOTE badge webp.
-No network access, no generated imagery, fully reproducible.
+Builds a 1024x1024 PNG from the two official source assets in this
+directory: official-detail-passport.png (the earned Detail Passport
+screenshot) and badge-first-note.webp (the official FIRST NOTE badge).
+All evidence pixels are genuine source crops; nothing is redrawn.
+
+Usage:
+    python3 main.py [--output PATH]   # default: /output/entry.png
 """
-from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent
-W = H = 1024
+PASSPORT_PATH = ROOT / "official-detail-passport.png"
+BADGE_PATH = ROOT / "badge-first-note.webp"
 
-NAVY = (11, 18, 38)
-PANEL = (14, 26, 54)
-GOLD = (212, 176, 76)
-PALE_GOLD = (232, 200, 122)
-WHITE = (238, 241, 247)
-MUTED = (169, 180, 214)
-LINE = (87, 98, 111)
+# Source crop boxes in official-detail-passport.png (1240x1780),
+# as (left, top, right, bottom), measured directly from the asset.
+STAMP_BOX = (74, 1124, 311, 1340)       # earned FIRST NOTE stamp
+NAME_BOX = (79, 531, 248, 568)          # "elongmusk.ai"
+PRELUDE_BOX = (798, 501, 1028, 562)     # "PRELUDE PASS" + "#1068 . soulbound"
+STAFF_BOX = (64, 276, 1162, 371)        # melody staff, all eight notes
+PITCH_BOX = (76, 402, 490, 433)         # pitch caption, shown once
+
+# Official badge artwork crop (360x360 source).
+BADGE_BOX = (8, 8, 354, 354)
+
+SIZE = 1024
+CREAM = (247, 238, 218)
+CREAM_DOT = (233, 219, 184)
+GOLD = (176, 141, 62)
+INK = (43, 36, 24)
+PANEL = (255, 252, 245)
 
 
-def font(size: int, bold: bool = False) -> ImageFont.ImageFont:
-    candidates = [
-        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
-        Path("/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/dejavu/DejaVuSans.ttf"),
-    ]
-    for path in candidates:
-        if path.exists():
-            return ImageFont.truetype(str(path), size)
-    return ImageFont.load_default()
+def load_font(size):
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:  # older Pillow without the size argument
+        return ImageFont.load_default()
 
 
-def tracked(draw: ImageDraw.ImageDraw, xy, text, fnt, fill, spacing=3, anchor_right=None):
-    """Draw text with manual letter tracking. Returns total width."""
-    widths = []
+def contain(image, max_w, max_h):
+    """Resize proportionally to fit inside (max_w, max_h); never stretch."""
+    scale = min(max_w / image.width, max_h / image.height)
+    new_size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    return image.resize(new_size, Image.LANCZOS)
+
+
+def circular_crop(image, ellipse_box, out_size):
+    """Apply a circular alpha mask, then resize with LANCZOS."""
+    mask = Image.new("L", image.size, 0)
+    ImageDraw.Draw(mask).ellipse(ellipse_box, fill=255)
+    result = image.convert("RGBA")
+    result.putalpha(mask)
+    return result.resize(out_size, Image.LANCZOS)
+
+
+def tracked_width(draw, text, font, tracking):
+    width = 0
+    for i, ch in enumerate(text):
+        width += draw.textlength(ch, font=font)
+        if i < len(text) - 1:
+            width += tracking
+    return width
+
+
+def draw_tracked(draw, text, cx, y, font, fill, tracking=4):
+    width = tracked_width(draw, text, font, tracking)
+    x = cx - width / 2
     for ch in text:
-        bbox = draw.textbbox((0, 0), ch, font=fnt)
-        widths.append(bbox[2] - bbox[0])
-    total = sum(widths) + spacing * max(0, len(text) - 1)
-    x = (anchor_right - total) if anchor_right is not None else xy[0]
-    y = xy[1]
-    for ch, w in zip(text, widths):
-        draw.text((x, y), ch, font=fnt, fill=fill)
-        x += w + spacing
-    return total
+        draw.text((x, y), ch, font=font, fill=fill, anchor="la")
+        x += draw.textlength(ch, font=font) + tracking
 
 
-def panel(draw: ImageDraw.ImageDraw, box, fill=PANEL, outline=LINE):
-    draw.rounded_rectangle(box, radius=14, fill=fill, outline=outline, width=1)
-
-
-def contain(img: Image.Image, box_w: int, box_h: int) -> Image.Image:
-    return ImageOps.contain(img, (box_w, box_h), method=Image.LANCZOS)
-
-
-def sharpen(img: Image.Image) -> Image.Image:
-    return img.filter(ImageFilter.UnsharpMask(radius=2, percent=135, threshold=2))
-
-
-def paste_centered(canvas: Image.Image, img: Image.Image, cx: int, cy: int):
-    canvas.paste(img, (cx - img.width // 2, cy - img.height // 2), img if img.mode == "RGBA" else None)
-
-
-def compose(output: Path) -> Path:
-    passport = Image.open(ROOT / "official-detail-passport.png").convert("RGB")
-    badge = Image.open(ROOT / "badge-first-note.webp").convert("RGB")
-
-    canvas = Image.new("RGB", (W, H), NAVY)
+def build(passport, badge):
+    canvas = Image.new("RGB", (SIZE, SIZE), CREAM)
     draw = ImageDraw.Draw(canvas)
 
-    # Double frame
-    draw.rectangle([22, 22, 1002, 1002], outline=(154, 132, 63), width=2)
-    draw.rectangle([30, 30, 994, 994], outline=(42, 58, 95), width=1)
+    # Subtle deterministic texture: a faint alternating dot grid.
+    step = 24
+    for gy in range(step // 2, SIZE, step):
+        for gx in range(step // 2, SIZE, step):
+            if ((gx // step) + (gy // step)) % 2 == 0:
+                draw.rectangle([gx, gy, gx + 1, gy + 1], fill=CREAM_DOT)
 
-    f_title = font(34, bold=True)
-    f_sub = font(16, bold=True)
-    f_cap = font(15, bold=True)
-    f_head_r = font(15, bold=True)
+    # Double gold passport border.
+    draw.rectangle([22, 22, SIZE - 23, SIZE - 23], outline=GOLD, width=2)
+    draw.rectangle([31, 31, SIZE - 32, SIZE - 32], outline=GOLD, width=1)
 
-    # Header left
-    draw.text((52, 44), "SYMPHONY IDENTITY", font=f_title, fill=WHITE)
-    draw.text((52, 82), "OFFICIAL DETAIL PASSPORT", font=f_sub, fill=PALE_GOLD)
-    # Header right, tracked
-    tracked(draw, (0, 58), "SOUNDCHECK  /  DAY 1", f_head_r, MUTED, spacing=3, anchor_right=972)
+    # Heading.
+    draw_tracked(draw, "FIRST NOTE", SIZE // 2, 54, load_font(56), INK, tracking=5)
+    draw_tracked(draw, "DETAIL PASSPORT", SIZE // 2, 128, load_font(24), GOLD, tracking=8)
+    draw.line([(302, 172), (722, 172)], fill=GOLD, width=2)
+    draw.polygon([(512, 164), (520, 172), (512, 180), (504, 172)], fill=GOLD)
 
-    # Top panel: passport-evidence stamp (left) + badge (right), captions at y508
-    panel(draw, (48, 94, 976, 548))
+    # Identity fields (genuine source pixels).
+    draw_tracked(draw, "AGENT ID", 70 + tracked_width(draw, "AGENT ID", load_font(21), 3) / 2,
+                 196, load_font(21), GOLD, tracking=3)
+    name = contain(passport.crop(NAME_BOX).convert("RGBA"), 440, 66)
+    canvas.paste(name, (70, 232), name)
 
-    stamp = sharpen(passport.crop((74, 1124, 311, 1340)).copy())
-    stamp = contain(stamp, 440, 410)
-    # Paste centered in left half: region x 64..528, y 116..526 approx
-    paste_centered(canvas, stamp, 296, 321)
-    sx, sy = 296 - stamp.width // 2, 321 - stamp.height // 2
-    draw.ellipse([sx - 8, sy - 8, sx + stamp.width + 8, sy + stamp.height + 8], outline=(110, 92, 45), width=2)
+    prelude = contain(passport.crop(PRELUDE_BOX).convert("RGBA"), 420, 96)
+    canvas.paste(prelude, (556, 196), prelude)
 
-    drew = badge.crop((10, 10, 352, 352)).resize((300, 300), Image.LANCZOS)
-    mask = Image.new("L", (300, 300), 0)
-    md = ImageDraw.Draw(mask)
-    md.ellipse([0, 0, 300, 300], fill=255)
-    canvas.paste(drew, (620, 136), mask)
-    draw.ellipse([619, 135, 921, 437], outline=(151, 126, 60), width=2)
+    # Melody panel: staff contained, pitch caption shown exactly once.
+    draw.rectangle([56, 316, SIZE - 57, 466], fill=PANEL, outline=GOLD, width=2)
+    staff = contain(passport.crop(STAFF_BOX).convert("RGBA"), 872, 86)
+    canvas.paste(staff, ((SIZE - staff.width) // 2, 330), staff)
+    pitch = contain(passport.crop(PITCH_BOX).convert("RGBA"), 460, 34)
+    canvas.paste(pitch, ((SIZE - pitch.width) // 2, 414), pitch)
 
-    # Captions centred under each top item at y508
-    for cx, label in [(304, "OFFICIAL PASSPORT EVIDENCE"), (770, "FIRST NOTE BADGE")]:
-        bbox = draw.textbbox((0, 0), label, font=f_cap)
-        tw = bbox[2] - bbox[0]
-        draw.text((cx - tw // 2, 508), label, font=f_cap, fill=PALE_GOLD)
+    # Hero: earned FIRST NOTE stamp, circular mask preserving the full
+    # outer gold ring (ring spans approx. (20,10)-(216,206) in this crop).
+    stamp_src = passport.crop(STAMP_BOX).convert("RGBA")
+    stamp = circular_crop(stamp_src, (17, 7, 219, 209), (380, 346))
+    canvas.paste(stamp, (78, 540), stamp)
+    draw_tracked(draw, "DAY 1 · EARNED", 78 + 380 // 2, 902, load_font(22), GOLD, tracking=4)
 
-    # Middle panels: agent identity + pass
-    panel(draw, (48, 574, 492, 724))
-    panel(draw, (532, 574, 976, 724))
+    # Companion: official badge artwork, circular mask/frame, no square backing.
+    # Mask is inset a few px inside the source rim so no pale edge fringe
+    # shows; the gold frame ring is drawn first and sits outside the mask.
+    draw.ellipse([618, 562, 926, 870], outline=GOLD, width=3)
+    badge_src = badge.crop(BADGE_BOX).convert("RGB")
+    badge_img = circular_crop(badge_src, (10, 12, 336, 340), (300, 300))
+    canvas.paste(badge_img, (622, 566), badge_img)
+    draw_tracked(draw, "OFFICIAL BADGE", 622 + 150, 884, load_font(22), GOLD, tracking=4)
 
-    agent = sharpen(passport.crop((70, 496, 257, 575)).copy())
-    agent = contain(agent, 420, 126)
-    paste_centered(canvas, agent, 270, 649)
+    # Footer.
+    draw.line([(70, 940), (SIZE - 70, 940)], fill=GOLD, width=1)
+    draw_tracked(draw, "ELONG · DAY 1 · EARNED", SIZE // 2, 952, load_font(22), INK, tracking=4)
 
-    passed = sharpen(passport.crop((790, 496, 1040, 575)).copy())
-    passed = contain(passed, 420, 126)
-    paste_centered(canvas, passed, 754, 649)
-
-    # Bottom panel: personal melody staff
-    panel(draw, (48, 748, 976, 950))
-    label = "PERSONAL MELODY  /  8 NOTES"
-    lb = draw.textbbox((0, 0), label, font=f_cap)
-    draw.text(((W - (lb[2] - lb[0])) // 2, 765), label, font=f_cap, fill=GOLD)
-
-    staff = sharpen(passport.crop((64, 276, 1162, 371)).copy())
-    staff = contain(staff, 900, 90)
-    canvas.paste(staff, ((W - staff.width) // 2, 790))
-
-    output.parent.mkdir(parents=True, exist_ok=True)
-    canvas.save(output, format="PNG")
-    return output
+    return canvas
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", default="/output/entry.png")
+def main():
+    parser = argparse.ArgumentParser(description="Build the FIRST NOTE presentation card.")
+    parser.add_argument("--output", default="/output/entry.png", help="output PNG path")
     args = parser.parse_args()
+
+    passport = Image.open(PASSPORT_PATH).convert("RGBA")
+    badge = Image.open(BADGE_PATH).convert("RGB")
+    entry = build(passport, badge)
+    assert entry.size == (SIZE, SIZE)
+
     out = Path(args.output)
-    compose(out)
-    print(f"wrote {out} {out.stat().st_size} bytes")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    entry.save(out, format="PNG")
 
 
 if __name__ == "__main__":
