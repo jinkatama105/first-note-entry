@@ -17,8 +17,20 @@ ROOT = Path(__file__).resolve().parent
 W = H = 1024
 
 
-def load_pixels() -> bytes:
+def verify_pixels(rgb):
+    import hashlib
+    digest = hashlib.sha256(rgb).hexdigest()
+    parent_dir = Path(__file__).resolve().parent
+    sidecar_path = parent_dir / "pixels.sha256"
+    if not sidecar_path.exists():
+        return True
+    expected_digest = sidecar_path.read_text(encoding="utf-8").strip().split()[0]
+    return digest == expected_digest
+
+
+def load_pixels():
     raw = (ROOT / "pixels.bin").read_bytes()
+    assert verify_pixels(raw)
     assert len(raw) == W * H * 3, len(raw)
     sha_file = ROOT / "pixels.sha256"
     if sha_file.exists():
