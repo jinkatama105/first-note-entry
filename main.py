@@ -64,6 +64,8 @@ def compose():
     rw = sum(draw.textlength(c, font=rf) + 2 for c in right) - 2
     tracked(draw, (974 - rw, 62), right, rf, PALE_GOLD, 2)
 
+    shear = 0.0  # deterministic layout; reserved for a subtle perspective pass
+
     # The earned passport stamp anchors the left; the original FIRST NOTE
     # badge medallion is the complementary visual on the right. Both are
     # official source assets, each captioned so they are not conflated.
